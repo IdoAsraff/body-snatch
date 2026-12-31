@@ -81,18 +81,17 @@ func _build_survivor() -> void:
 	for sx in [-1.0, 1.0]:
 		Props.mi(skin, Props.sph(0.12), Color.WHITE, Vector3(0.13 * sx, 1.47, -0.27))
 		Props.mi(skin, Props.sph(0.06), Color("#15151C"), Vector3(0.13 * sx, 1.47, -0.37))
-	_set_layers(skin, Props.VIS_SELF)
 	# Hands, gun and flashlight ride the head so they follow the view; visible to everyone.
-	Props.mi(head, Props.sph(0.06), color, Vector3(0.22, -0.3, -0.33))
-	Props.mi(head, Props.box(0.07, 0.12, 0.28), Color("#30323A"), Vector3(0.22, -0.24, -0.45))
-	Props.mi(head, Props.cyl(0.025, 0.025, 0.12, 8), Color("#1C1D22"), Vector3(0.22, -0.21, -0.62), Vector3(90, 0, 0))
-	Props.mi(head, Props.sph(0.06), color, Vector3(-0.22, -0.3, -0.33))
+	Props.mi(head, Props.sph(0.04), color, Vector3(0.2, -0.27, -0.42))
+	Props.mi(head, Props.box(0.05, 0.08, 0.2), Color("#30323A"), Vector3(0.2, -0.23, -0.52))
+	Props.mi(head, Props.cyl(0.018, 0.018, 0.1, 8), Color("#1C1D22"), Vector3(0.2, -0.21, -0.66), Vector3(90, 0, 0))
+	Props.mi(head, Props.sph(0.04), color, Vector3(-0.2, -0.27, -0.42))
 	flash_model = Node3D.new()
 	head.add_child(flash_model)
-	Props.mi(flash_model, Props.cyl(0.04, 0.035, 0.24, 10), Color("#D6B13A"), Vector3(-0.22, -0.24, -0.45), Vector3(90, 0, 0))
-	Props.mi(flash_model, Props.cyl(0.055, 0.04, 0.05, 10), Color("#E8E2C8"), Vector3(-0.22, -0.24, -0.58), Vector3(90, 0, 0))
+	Props.mi(flash_model, Props.cyl(0.028, 0.024, 0.17, 10), Color("#D6B13A"), Vector3(-0.2, -0.23, -0.52), Vector3(90, 0, 0))
+	Props.mi(flash_model, Props.cyl(0.04, 0.028, 0.04, 10), Color("#E8E2C8"), Vector3(-0.2, -0.23, -0.62), Vector3(90, 0, 0))
 	flash = SpotLight3D.new()
-	flash.position = Vector3(-0.22, -0.2, -0.62)
+	flash.position = Vector3(-0.2, -0.2, -0.66)
 	flash.light_color = Color("#FFF1D0")
 	head.add_child(flash)
 	flash_model.visible = false
@@ -191,6 +190,7 @@ func attach_camera(mode: String) -> void:
 		third_person = false
 		head.add_child(cam)
 		cam.cull_mask = 0xFFFFF & ~Props.VIS_SELF
+		_set_layers(skin, Props.VIS_SELF)  # hide only the skin of the body we look out of
 	cam.current = true
 
 
@@ -203,6 +203,7 @@ func detach_camera() -> void:
 		cam_pivot = null
 		spring = null
 	third_person = false
+	_set_layers(skin, 1)
 
 
 func set_glow(on: bool) -> void:

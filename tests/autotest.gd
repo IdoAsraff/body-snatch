@@ -16,7 +16,9 @@ func _ready() -> void:
 	get_tree().create_timer(300).timeout.connect(func() -> void:
 		print("AUTOTEST TIMEOUT")
 		get_tree().quit(1))
-	if role == "host":
+	if role.begins_with("preview"):
+		_preview(role.get_slice(":", 1))
+	elif role == "host":
 		_run_host()
 	else:
 		Net.client_msg.connect(_client_log)
@@ -242,3 +244,42 @@ func _sc_time2() -> String:
 	await _catch_by_debug(1)
 	S._debug(["time", 0.5])
 	return "time2"
+
+
+# --- preview screenshots (needs a window): --autotest=preview:VIEW --shot=PATH ---
+
+func _preview(view: String) -> void:
+	Net.my_name = "Me"
+	Net.host(7791)
+	Net.players[2] = {"name": "B", "score": 0}
+	Net.players[3] = {"name": "C", "score": 0}
+	main.monster_offset = 0 if view == "monster" else 1
+	main._on_start()
+	S = main.server
+	await _wait(func() -> bool: return main.game != null and main.game.my_body != null)
+	var g: Game = main.game
+	if view != "lit":
+		S.phase_t = 0.0
+	await _sleep(0.3)
+	var me: Body = g.my_body
+	match view:
+		"monster":
+			me.snap_to(Vector3(13.5, 0, 8.0), PI * 0.5, 0.0)
+			me.cam_yaw = PI * 0.5
+			me.cam_pitch = -0.3
+		"disguise":
+			g.lights_debug = true
+			me.snap_to(Vector3(9.0, 0, 6.6), PI * 0.5, -0.25)
+			var m: Body = g.bodies[0]
+			m.snap_to(Vector3(5.6, 0, 7.4), 0.4, 0.0)
+			m.set_form(Props.TYPES.find(main.args.get("type", "barrel")))
+		_:
+			me.snap_to(Vector3(9.0, 0, 6.6), PI * 0.5, -0.12)
+			if view == "flash":
+				S.fl_holder = 1
+				S.fl_on = true
+	await _sleep(1.5)
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(main.args.shot)
+	print("saved ", main.args.shot)
+	get_tree().quit()
