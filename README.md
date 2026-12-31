@@ -11,27 +11,31 @@ Godot 4.8, GDScript, primitive shapes only. Voice runs over Discord: everyone jo
 
 **macOS (host):** Godot 4.8 must be in `/Applications`. Double-click **`play.command`**. If macOS blocks it, right-click it and choose Open once.
 
-There's no export step: the scripts run the project with the Godot engine directly, and every computer runs the same code from git.
+The scripts run the project with the Godot engine directly, and every computer runs the same code from git.
 
 **Debug mode (test alone):** `debug.command` on Mac, `debug.bat` on Windows. It opens 3 small windows: a host and 2 clients. The round starts by itself. Click a window to control it.
 - `LAG=75 ./debug.command` simulates a 150 ms ping (75 ms each way). On Windows: `debug.bat --lag=75`.
 - `MONSTER=1 ./debug.command` chooses which window starts as the monster (0, 1 or 2).
 - Debug keys, only in debug mode: **F5** force a catch, **F6** skip the kill recharge, **F7** lights on (your screen only).
 
-## Connecting
+## Playing together
 
-The host clicks **Host game**. The others type the host's address and click **Join game**. The host clicks **Start round** once 3 players are in. The join screen remembers the last address. You can type `100.64.1.2:7777` or put the port in its own box.
+1. One player clicks **Host a game**.
+2. Everyone else sees it under **Open games** and clicks **Join**.
+3. With 3 players in, the host clicks **Start round**.
 
-### Option A: Tailscale (recommended, no router setup)
-1. Everyone installs **Tailscale** from https://tailscale.com/download and signs in.
-2. The host invites the others to their tailnet: Tailscale admin console → *Users* → *Invite users*. Or share the host machine with them: *Machines* → `...` → *Share*.
-3. The host opens the Tailscale app and copies their address. It starts with `100.`. The game also shows it after you click Host.
-4. Friends paste that address into **Join address**, keep port `7777`, and click **Join game**.
+It is the same on one Wi-Fi and over the internet, on Windows and macOS together. No accounts, addresses or router setup. If Windows or macOS asks whether the game may use the network, allow it. Everyone needs the same version of the game.
 
-### Option B: Port forwarding
-1. On the host's router, forward **UDP port 7777** to the host computer's local IP. The game shows it after you click Host, usually `192.168.x.x`.
-2. Allow Godot through the host's firewall when asked. On macOS: System Settings → Network → Firewall.
-3. The host finds their public IP (search "what is my ip"). Friends join with that address and port 7777.
+**Everyone who runs this game sees every open game.** To have a list of your own, start the game with `-- --room=some-secret-word` on every computer.
+
+How it connects, tried in this order:
+1. **Same network**: the host announces the game on the local network. Works without internet.
+2. **Internet, direct**: both computers ask a public STUN server for their address and open their routers for each other.
+3. **Internet, relay**: if the routers do not allow that, messages go encrypted through free public MQTT brokers (HiveMQ, with EMQX as backup). About 0.2 s round trip, and short hiccups are possible. The lobby shows which way was used. If it says relay and feels slow, let somebody else host.
+
+The open-games list also uses those brokers. They are free test services without any guarantee; if both are down, the same network and **Join by address** still work. The names in the list are scrambled with a key that is in this repo, so do not treat them as secret. As in most direct multiplayer games, players who join each other can learn each other's IP address.
+
+**Join by address** is the old way: type the host's address (Tailscale, or a router with UDP port 7777 forwarded).
 
 If anyone disconnects, the round ends and everyone returns to the lobby. Scores are kept.
 
@@ -60,12 +64,16 @@ Every gameplay number and on/off switch is listed in `scripts/config.gd` with it
 ## Project layout
 
 - `scripts/config.gd`: all tunable values (autoload `Config`)
-- `scripts/net.gd`: ENet host/join; all traffic as named messages; simulated lag
+- `scripts/net.gd`: host/join in all three ways; all traffic as named messages; simulated lag
+- `scripts/finder.gd`: the list of open games (local network + internet)
+- `scripts/relay_link.gd`, `scripts/mqtt.gd`, `scripts/seal.gd`, `scripts/stun.gd`: relay connection, broker client, encryption, public address lookup
+- `export_presets.cfg`: Windows and macOS builds (Project > Export). The Mac app is not signed by Apple, so a downloaded copy must be allowed once in System Settings > Privacy & Security
 - `scripts/server.gd`: host authority (rules, timers, scoring, secrets)
 - `scripts/game.gd`: client side of a round (world, input, vision, stations)
 - `scripts/body.gd`: one character script for survivors, the monster and the stolen body
 - `scripts/map.gd`, `scripts/props.gd`: level, furniture, stations, object spots and meshes
 - `scripts/hud.gd`, `scripts/tuning_panel.gd`, `scripts/main.gd`, `scripts/sfx.gd`: UI, lobby and generated sounds
+- `tests/online.sh [way ...]`: the same scripted rounds over every way of connecting, in parallel
 - `tests/autotest.sh [lag_ms]`: runs 3 headless instances and plays one scripted round per scoring-table row. This checks the rules, not balance. `tests/run.sh tests/test_map.tscn` checks the object-layout rules.
 
 ## How the catch works (important for testing)
@@ -74,7 +82,7 @@ The victim's character node is never replaced. The host gives control of that bo
 
 ## Assumptions (things the brief left open)
 
-- No `.exe` export: `play.bat` and `play.command` run the project with Godot. Debug keys only work when launched with `--debug`, which the debug scripts do and the play scripts don't. A real exported build disables them too.
+- `play.bat` and `play.command` run the project with Godot; builds are optional. Debug keys only work when launched with `--debug`, which the debug scripts do and the play scripts don't. A real exported build disables them too.
 - Returning from a disguise to true form also takes the morph time and pops. The monster can't move while morphing.
 - A disguise turns towards the camera direction only while it slides. Standing still, the camera looks around freely.
 - The "seen" icon shows when either survivor has the monster in view with no wall or furniture in between, labelled with that survivor's colour (`SEEN by BLUE`).
@@ -91,7 +99,8 @@ The victim's character node is never replaced. The host gives control of that bo
 
 ## Known issues / not yet verified
 
-- **Only tested on one Mac**: the 3-instance automated rules test (every scoring row passes at 0 and 150 ms simulated ping), a short 3-window debug launch, and screenshots. Nobody has played it with a mouse yet. Not yet run on Windows or across real networks.
+- **Online play is only tested on one Windows PC**: every way of connecting passes the scripted rounds there, also with the relay's fast service stopping on purpose. Not yet tried between two homes or on a Mac.
+- **The original prototype was only tested on one Mac**: the 3-instance automated rules test (every scoring row passes at 0 and 150 ms simulated ping), a short 3-window debug launch, and screenshots. Nobody has played it with a mouse yet.
 - The host plays at zero latency, which is a slight advantage.
 - Remote players are shown about 0.12 s in the past for smoothing (`interp_delay`).
 - At the moment of a catch, the stolen body may jump a few centimetres on the other survivor's screen when control changes hands.

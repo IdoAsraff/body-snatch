@@ -1,6 +1,7 @@
 extends Node
 ## Entry point: lobby, result screen, tuning panel, round lifecycle.
 ## Command-line (after "--"): --debug --autohost --autojoin=IP:PORT --name=X --win=N
+##   --port=N --room=X (own private list of games) --autofind=any|lan|direct|relay (join the first game found)
 ##   --lag=MS (simulated one-way delay) --monster=N (who is monster first) --autotest=NAME
 
 const SETTINGS := "user://settings.cfg"
@@ -21,7 +22,12 @@ var host_port_edit: LineEdit
 var status: Label
 var players_label: Label
 var start_btn: Button
+var leave_btn: Button
 var addr_label: Label
+var browse: Control
+var games_box: VBoxContainer
+var net_label: Label
+var busy := false
 
 var result: Control
 var result_label: Label
@@ -38,17 +44,30 @@ func _ready() -> void:
 		monster_offset = int(args.monster)
 	if args.has("win"):
 		_tile_window(int(args.win))
+	# Debug windows stay private: only with --room do they look for games or announce one.
+	if not debug or args.has("room"):
+		Net.start_finder(args.get("room", "main"), args.get("autofind", "any") in ["any", "lan"],
+				args.get("autofind", "any") != "lan")
 	_build_lobby()
 	_build_result()
 	tuning = TuningPanel.new()
 	add_child(tuning)
 	Net.client_msg.connect(_on_client_msg)
 	Net.players_changed.connect(_refresh_players)
+	Net.progress.connect(func(t: String) -> void: status.text = t)
 	Net.join_failed.connect(func(r: String) -> void:
-		status.text = r
+		busy = false
+		_to_lobby(r)
 		if args.has("autojoin"):
 			get_tree().create_timer(1.0).timeout.connect(_autojoin))
-	Net.joined.connect(func() -> void: status.text = "Connected. Waiting for the host to start.")
+	Net.joined.connect(func() -> void:
+		busy = false
+		status.text = "Connected (%s). Waiting for the host to start." % Net.route
+		if debug:
+			print("JOINED via ", Net.route)
+		_refresh_players())
+	if Net.finder:
+		Net.finder.changed.connect(_refresh_games)
 	Net.peer_left.connect(_on_peer_left)
 	Net.server_gone.connect(func() -> void: _to_lobby("The host left."))
 	if args.has("name"):
@@ -57,6 +76,10 @@ func _ready() -> void:
 		_on_host()
 	elif args.has("autojoin"):
 		_autojoin()
+	elif args.has("autofind"):
+		Net.finder.changed.connect(func() -> void:
+			if not Net.active and not busy and not Net.finder.games.is_empty():
+				_join_game(Net.finder.games.keys()[0]))
 	if args.has("autotest"):
 		var t: Node = load("res://tests/autotest.gd").new()
 		t.set("main", self)
@@ -128,22 +151,40 @@ func _build_lobby() -> void:
 	v.add_child(t)
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
-	name_edit = _field(v, "Your name", cfg.get_value("net", "name", "Player"))
-	var hh := HBoxContainer.new()
-	v.add_child(hh)
-	host_port_edit = _inline(hh, "Host on port", str(cfg.get_value("net", "host_port", Net.DEFAULT_PORT)), 100)
+	name_edit = _field(v, "Your name", cfg.get_value("net", "name", "Player %d" % randi_range(10, 99)))
+	browse = VBoxContainer.new()
+	browse.add_theme_constant_override("separation", 10)
+	v.add_child(browse)
 	var hb := Button.new()
-	hb.text = "  Host game  "
+	hb.text = "   Host a game   "
+	hb.add_theme_font_size_override("font_size", 24)
+	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	hb.pressed.connect(_on_host)
-	hh.add_child(hb)
+	browse.add_child(hb)
+	var gl := Label.new()
+	gl.text = "Open games"
+	gl.add_theme_font_size_override("font_size", 24)
+	browse.add_child(gl)
+	games_box = VBoxContainer.new()
+	browse.add_child(games_box)
+	net_label = Label.new()
+	net_label.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	browse.add_child(net_label)
+	var adv := CheckButton.new()
+	adv.text = "Join by address"
+	adv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	browse.add_child(adv)
 	var jh := HBoxContainer.new()
-	v.add_child(jh)
-	ip_edit = _inline(jh, "Join address", cfg.get_value("net", "ip", "127.0.0.1"), 260)
-	port_edit = _inline(jh, "port", str(cfg.get_value("net", "port", Net.DEFAULT_PORT)), 100)
+	jh.visible = false
+	adv.toggled.connect(func(on: bool) -> void: jh.visible = on)
+	browse.add_child(jh)
+	ip_edit = _inline(jh, "Address", cfg.get_value("net", "ip", "127.0.0.1"), 220)
+	port_edit = _inline(jh, "port", str(cfg.get_value("net", "port", Net.DEFAULT_PORT)), 80)
 	var jb := Button.new()
-	jb.text = "  Join game  "
+	jb.text = "  Join  "
 	jb.pressed.connect(_on_join)
 	jh.add_child(jb)
+	host_port_edit = _inline(jh, "      My port when I host", str(cfg.get_value("net", "host_port", Net.DEFAULT_PORT)), 80)
 	addr_label = Label.new()
 	addr_label.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
 	v.add_child(addr_label)
@@ -160,12 +201,14 @@ func _build_lobby() -> void:
 	start_btn.disabled = true
 	start_btn.pressed.connect(_on_start)
 	bh.add_child(start_btn)
-	var lb := Button.new()
-	lb.text = "  Leave  "
-	lb.pressed.connect(func() -> void:
+	leave_btn = Button.new()
+	leave_btn.text = "  Leave  "
+	leave_btn.pressed.connect(func() -> void:
 		Net.leave()
+		busy = false
+		status.text = ""
 		_to_lobby(""))
-	bh.add_child(lb)
+	bh.add_child(leave_btn)
 	var help := Label.new()
 	help.text = "Voice: everyone joins one Discord call. The monster mutes their mic.\n" \
 			+ "Controls: WASD move, mouse look, LMB shoot/catch, RMB flashlight/morph, E use/eat,\n" \
@@ -173,6 +216,65 @@ func _build_lobby() -> void:
 			+ ("\nDEBUG: F5 force catch, F6 skip recharge, F7 lights on" if debug else "")
 	help.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 	v.add_child(help)
+	var tick := Timer.new()
+	tick.wait_time = 1.0
+	tick.autostart = true
+	tick.timeout.connect(_refresh_net_label)
+	add_child(tick)
+	_refresh_games()
+	_refresh_players()
+
+
+func _refresh_net_label() -> void:
+	if Net.finder == null:
+		net_label.text = "Debug mode: open games are not shown."
+	elif Net.finder.online():
+		net_label.text = "Looking for games on your network and on the internet."
+	else:
+		net_label.text = "Connecting to the internet... games on your own network still show up."
+
+
+func _refresh_games() -> void:
+	_refresh_net_label()
+	for c in games_box.get_children():
+		c.queue_free()
+	var games: Dictionary = Net.finder.games if Net.finder else {}
+	if games.is_empty():
+		var l := Label.new()
+		l.text = "  None right now. Host one, your friends will see it here."
+		games_box.add_child(l)
+	for id in games:
+		var g: Dictionary = games[id]
+		var row := HBoxContainer.new()
+		games_box.add_child(row)
+		var b := Button.new()
+		b.text = "  Join  "
+		b.pressed.connect(_join_game.bind(id))
+		row.add_child(b)
+		var l := Label.new()
+		l.text = "  %s's game    %d / %d players    %s" % [g.name, g.count, g.max,
+				"internet" if g.lan.is_empty() else "same network"]
+		if g.v != Net.PROTOCOL:
+			b.disabled = true
+			l.text += "    (different version: both of you get the newest one)"
+		elif g.count >= g.max:
+			b.disabled = true
+			l.text += "    (full)"
+		row.add_child(l)
+
+
+func _join_game(id: String) -> void:
+	busy = true
+	Net.my_name = _my_name()
+	_save_settings()
+	_refresh_players()
+	var only: String = args.get("autofind", "any")
+	Net.join_lobby(id, "" if only == "any" else only)
+
+
+func _my_name() -> String:
+	var n := name_edit.text.strip_edges()
+	return n if n != "" else "Player"
 
 
 func _field(parent: Control, label: String, value: String) -> LineEdit:
@@ -196,7 +298,7 @@ func _save_settings() -> void:
 	if debug:
 		return  # the 3 debug windows would overwrite each other
 	var cfg := ConfigFile.new()
-	cfg.set_value("net", "name", name_edit.text)
+	cfg.set_value("net", "name", _my_name())
 	cfg.set_value("net", "ip", ip_edit.text.strip_edges())
 	cfg.set_value("net", "port", int(port_edit.text))
 	cfg.set_value("net", "host_port", int(host_port_edit.text))
@@ -204,35 +306,42 @@ func _save_settings() -> void:
 
 
 func _on_host() -> void:
-	Net.my_name = name_edit.text.strip_edges()
+	Net.my_name = _my_name()
 	var port := int(host_port_edit.text) if host_port_edit.text.is_valid_int() else Net.DEFAULT_PORT
-	var err := Net.host(port)
+	port = int(args.get("port", port))
+	busy = true
+	status.text = "Opening your game..."
+	_refresh_players()
+	var err: Error = await Net.host(port)
+	if err == ERR_SKIP:
+		return  # left before it was ready
+	busy = false
+	_refresh_players()
 	if err != OK:
 		status.text = "Could not host on UDP port %d (error %d). Is another copy already hosting?" % [port, err]
 		return
 	_save_settings()
-	status.text = "Hosting on UDP port %d. Friends join with one of the addresses below." % port
+	status.text = "Your game is open. Friends see it in their list and click Join."
 	var addrs: Array = []
 	for a in IP.get_local_addresses():
 		if a.begins_with("100.") or a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
 			addrs.append(a + (" (Tailscale)" if a.begins_with("100.") else ""))
-	addr_label.text = "Your addresses: " + ", ".join(addrs) + "   (internet: see README)"
+	addr_label.text = "(Join by address: %s)" % ", ".join(addrs)
 
 
 func _on_join() -> void:
-	Net.my_name = name_edit.text.strip_edges()
+	Net.my_name = _my_name()
 	var ip := ip_edit.text.strip_edges()
 	var port := int(port_edit.text) if port_edit.text.is_valid_int() else Net.DEFAULT_PORT
 	if ip.contains(":"):  # allow "100.1.2.3:7777"
 		var parts := ip.rsplit(":", true, 1)
 		ip = parts[0]
 		port = int(parts[1])
-	var err := Net.join(ip, port)
-	if err != OK:
-		status.text = "Could not start connecting (error %d)." % err
-		return
 	_save_settings()
+	busy = true
 	status.text = "Connecting to %s:%d ..." % [ip, port]
+	_refresh_players()
+	Net.join(ip, port)
 
 
 func _autojoin() -> void:
@@ -246,6 +355,12 @@ func _refresh_players() -> void:
 	for id in Net.all_ids():
 		var p: Dictionary = Net.players[id]
 		lines.append("%s%s   score %d" % [p.name, "  (host)" if id == 1 else "", p.score])
+	var idle := not Net.active and not busy
+	browse.visible = idle
+	leave_btn.visible = not idle
+	players_label.visible = not idle
+	addr_label.visible = Net.is_host()
+	name_edit.editable = idle
 	players_label.text = "Players %d / 3\n" % Net.players.size() + "\n".join(lines)
 	start_btn.disabled = not (Net.is_host() and Net.players.size() == 3)
 	start_btn.visible = Net.is_host()

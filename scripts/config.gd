@@ -213,7 +213,9 @@ func apply_dict(dict: Dictionary) -> void:
 
 func presets_dir() -> String:
 	var dir: String
-	if OS.has_feature("template"):
+	if OS.has_feature("template") and OS.has_feature("macos"):
+		dir = ProjectSettings.globalize_path("user://presets")  # a Mac app cannot write next to itself
+	elif OS.has_feature("template"):
 		dir = OS.get_executable_path().get_base_dir().path_join("presets")
 	else:
 		dir = ProjectSettings.globalize_path("res://presets")

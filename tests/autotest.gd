@@ -13,11 +13,18 @@ var S: Server
 
 func _ready() -> void:
 	role = main.args.autotest
-	get_tree().create_timer(300).timeout.connect(func() -> void:
+	_relay_stats()
+	get_tree().create_timer(160).timeout.connect(func() -> void:
 		print("AUTOTEST TIMEOUT")
 		get_tree().quit(1))
 	if role.begins_with("preview"):
 		_preview(role.get_slice(":", 1))
+	elif role == "watch":
+		_watch()
+	elif role.begins_with("lobbyshot"):
+		await _sleep(5.0)
+		get_viewport().get_texture().get_image().save_png(main.args.shot)
+		get_tree().quit()
 	elif role == "host":
 		_run_host()
 	else:
@@ -47,6 +54,8 @@ func _check(cond: bool, what: String) -> void:
 	else:
 		fails += 1
 		print("  FAIL ", what)
+		if S:
+			print("       positions: ", S.pos)
 
 
 func _wait(cond: Callable, timeout := 20.0) -> bool:
@@ -61,6 +70,12 @@ func _wait(cond: Callable, timeout := 20.0) -> bool:
 
 func _sleep(t: float) -> void:
 	await get_tree().create_timer(t).timeout
+
+
+## Time for a teleport to reach the player and come back, also with simulated delay.
+## The relay gets longer: its fast service really does pause now and then.
+func _settle() -> void:
+	await _sleep(1.8 if not Net._links.is_empty() else 0.4 + Net.sim_lag_ms * 0.006)
 
 
 func send(body: int, msg: String, args: Array = []) -> void:
@@ -119,7 +134,7 @@ func _sc_tasks1() -> String:
 	# code: stand at the keypad, enter the current code (and one wrong one first)
 	tp(1, Vector3(6.5, 0, 9.1))
 	tp(2, Vector3(6.5, 0, 0.9))
-	await _sleep(0.4)
+	await _settle()
 	send(1, "code", [[9, 9, 9, 9]])
 	_check(S.done.code == 0, "wrong code rejected")
 	for k in 2:
@@ -128,7 +143,7 @@ func _sc_tasks1() -> String:
 	# levers: survivor 1 kitchen lever, survivor 2 storage lever
 	tp(1, Vector3(6.5, 0, 0.9))
 	tp(2, Vector3(21.5, 0, 9.1))
-	await _sleep(0.4)
+	await _settle()
 	for k in 2:
 		send(1, "lever", ["lever_k", true])
 		await _sleep(0.3)
@@ -137,7 +152,7 @@ func _sc_tasks1() -> String:
 		await _sleep(1.4)
 	_check(S.done.levers == 2, "levers completed twice")
 	tp(1, Vector3(15.9, 0, 7.8))
-	await _sleep(0.4)
+	await _settle()
 	send(1, "gen", [true])
 	send(1, "gen", [false])
 	_check(S.gen_prog == 0, "generator miss removes a hit")
@@ -150,7 +165,7 @@ func _sc_tasks1() -> String:
 func _sc_mkill() -> String:
 	tp(1, Vector3(8.3, 0, 3.0))
 	tp(0, Vector3(8.3, 0, 7.0))
-	await _sleep(0.4)
+	await _settle()
 	send(1, "shoot", [-1])
 	_check(S.jam_until[1] > S.now, "miss jams the gun")
 	send(1, "shoot", [0])
@@ -180,7 +195,7 @@ func _sc_s2win_tasks() -> String:
 	S.gadget_used = false
 	tp(1, Vector3(8.3, 0, 3.0))
 	tp(2, Vector3(8.3, 0, 5.0))
-	await _sleep(0.4)
+	await _settle()
 	send(2, "gadget")
 	_check(S.gadget_used, "gadget used up")
 	for t in ["code", "code", "levers", "levers", "gen", "gen"]:
@@ -207,7 +222,7 @@ func _sc_s2win_shot() -> String:
 	await _sleep(0.5)
 	_check(S.battery == b and S.fake_battery < S.battery, "impostor's real battery does not drain, fake one does")
 	tp(2, Vector3(8.3, 0, 8.0))
-	await _sleep(0.4)
+	await _settle()
 	send(2, "shoot", [1])
 	return "s2win_shot"
 
@@ -230,7 +245,7 @@ func _sc_kill() -> String:
 func _sc_ff() -> String:
 	tp(1, Vector3(8.3, 0, 3.0))
 	tp(2, Vector3(8.3, 0, 6.0))
-	await _sleep(0.4)
+	await _settle()
 	send(1, "shoot", [2])
 	return "ff"
 
@@ -250,7 +265,7 @@ func _sc_time2() -> String:
 
 func _preview(view: String) -> void:
 	Net.my_name = "Me"
-	Net.host(7791)
+	await Net.host(7791, false)
 	Net.players[2] = {"name": "B", "score": 0}
 	Net.players[3] = {"name": "C", "score": 0}
 	main.monster_offset = 0 if view == "monster" else 1
@@ -283,3 +298,39 @@ func _preview(view: String) -> void:
 	img.save_png(main.args.shot)
 	print("saved ", main.args.shot)
 	get_tree().quit()
+
+
+## Prints every change of the lobby state, for tests that kill or add players.
+func _watch() -> void:
+	var last := ""
+	while true:
+		var t := "%s | players %d | round %s" % [main.status.text, Net.players.size(), main.game != null]
+		if t != last:
+			last = t
+			print("%.1f  %s" % [Time.get_ticks_msec() / 1000.0, t])
+		await get_tree().process_frame
+
+
+## Every 5 seconds: how the relay behaves (ms). With --stall, the fast service also stops
+## for 2.5 seconds in every 8, on all computers at the same moment.
+func _relay_stats() -> void:
+	while true:
+		await _sleep(1.0)
+		var t := Time.get_unix_time_from_system()
+		if main.args.has("stall") and int(t) % 8 == 0 and Net.finder and main.game:
+			Net.finder.brokers[0].freeze_until = Time.get_ticks_msec() + 2500
+		if int(t) % 5 != 0:
+			continue
+		var links: Array = Net._links.values()
+		if Net._link:
+			links.append(Net._link)
+		for l: RelayLink in links:
+			if l.rtts.is_empty():
+				continue
+			var r: Array = l.rtts
+			r.sort()
+			print("RELAY rtt median %d p95 %d max %d | longest silence %d | backup packets %d" % [
+					r[r.size() / 2], r[int(r.size() * 0.95)], r[-1], l.gap, l.backups])
+			l.rtts = []
+			l.gap = 0
+			l.backups = 0
