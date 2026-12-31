@@ -5,6 +5,12 @@ Godot 4.8, GDScript, primitive shapes only. Voice runs over Discord: everyone jo
 
 ## Running it
 
+**Easiest:** download the game from [Releases](https://github.com/IdoAsraff/body-snatch/releases/latest), unzip and open it. Nothing else to install.
+- Windows: if SmartScreen appears, click *More info* > *Run anyway*.
+- macOS: the app is not signed by Apple. Try to open it once, then allow it in System Settings > Privacy & Security > *Open Anyway*.
+
+Or run it from the code:
+
 **Windows (friends):**
 1. Install [Git for Windows](https://git-scm.com/download/win) once, then clone the repo (or `git pull` to update).
 2. Double-click **`play.bat`**. The first run downloads Godot 4.8 (~70 MB) into `tools\godot`. After that it starts straight away.
