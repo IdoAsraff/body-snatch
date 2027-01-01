@@ -1,82 +1,85 @@
 class_name MapBuilder
-## Builds the level (walls, furniture, stations, lights) and the copyable-object layout.
+## Builds the level (walls, terrain, furniture, stations, lights) and the copyable-object layout.
+## One large room. The survivors and every task station sit on a small island in the middle;
+## the clutter and terrain the monster hides behind fill the ring around it.
 ## Coordinates: x east, z south, y up. Metres.
 
-const H := 3.0  # ceiling height
+const H := 3.5  # ceiling height
 const WALL_T := 0.2
 const COL_WALL := Color("#2E3350")
 const COL_FLOOR := Color("#4A3F55")
 const COL_CEIL := Color("#23263B")
+const COL_ISLAND := Color("#574B63")
+
+const SIZE := 28.0
+const CENTER := Vector2(14, 14)
+const CLEAR_R := 3.6  # no clutter within this distance of the centre
 
 const AREAS := {
-	"kitchen": Rect2(0, 0, 10, 10),
-	"storage": Rect2(18, 0, 10, 10),
-	"front": Rect2(10, 0.5, 8, 3),
-	"back": Rect2(10, 6.5, 8, 3),
-	"pantry": Rect2(12, 9.5, 4, 4),
+	"hall": Rect2(0, 0, SIZE, SIZE),
+	"pantry": Rect2(24, 24, 4, 4),
 }
 
-# Axis-aligned wall segments [x1, z1, x2, z2]
+# Axis-aligned wall segments [x1, z1, x2, z2], full height
 const WALLS := [
-	# kitchen
-	[0, 0, 10, 0], [0, 10, 10, 10], [0, 0, 0, 10],
-	[10, 0, 10, 1.25], [10, 2.75, 10, 7.25], [10, 8.75, 10, 10],
-	# storage
-	[18, 0, 28, 0], [18, 10, 28, 10], [28, 0, 28, 10],
-	[18, 0, 18, 1.25], [18, 2.75, 18, 7.25], [18, 8.75, 18, 10],
-	# front hall
-	[10, 0.5, 18, 0.5], [10, 3.5, 18, 3.5],
-	# back hall
-	[10, 6.5, 18, 6.5], [10, 9.5, 13.25, 9.5], [14.75, 9.5, 18, 9.5],
-	# pantry
-	[12, 9.5, 12, 13.5], [16, 9.5, 16, 13.5], [12, 13.5, 16, 13.5],
-	# interior walls, 5 m, full height
-	[3, 2.5, 3, 7.5], [25, 2.5, 25, 7.5],
+	# outer walls
+	[0, 0, 28, 0], [0, 28, 28, 28], [0, 0, 0, 28], [28, 0, 28, 28],
+	# pantry (south-east corner, door on its north side)
+	[24, 24, 25.25, 24], [26.75, 24, 28, 24], [24, 24, 24, 28],
+	# terrain: corner L-walls and short segments around the island
+	[4.5, 5, 8.5, 5], [4.5, 5, 4.5, 8],
+	[19.5, 5, 23.5, 5], [23.5, 5, 23.5, 8],
+	[4.5, 23, 8.5, 23], [4.5, 20, 4.5, 23],
+	[18, 21, 21, 21],
+	[8, 12.5, 8, 15.5], [20, 12.5, 20, 15.5],
+	[12.5, 7, 15.5, 7], [12.5, 21, 15.5, 21],
 ]
 
-const DOORS := [Vector2(10, 2), Vector2(10, 8), Vector2(18, 2), Vector2(18, 8), Vector2(14, 9.5)]
+# Square pillars [x, z, side], full height
+const PILLARS := [[9, 9, 0.8], [19, 9, 0.8], [9, 19, 0.8], [19, 19, 0.8]]
+
+const DOORS := [Vector2(26, 24)]
 
 # [type, x, z, yaw_deg]
 const FURNITURE := [
-	["table", 6.3, 5.0, 0], ["shelf", 0.35, 5.0, 90], ["cupboard", 9.6, 5.0, 90], ["shelf", 1.8, 0.35, 0],
-	["cupboard", 18.4, 5.0, 90], ["shelf", 21.6, 5.0, 90], ["shelf", 27.65, 5.0, 90], ["table", 26.2, 8.6, 0],
+	["shelf", 0.35, 11, 90], ["shelf", 27.65, 14, 90], ["shelf", 11, 0.35, 0], ["shelf", 17, 27.65, 0],
+	["cupboard", 0.4, 18, 90], ["cupboard", 20, 0.4, 0],
+	["table", 10.5, 23.5, 0], ["table", 24.5, 17, 90], ["table", 3.5, 14, 90],
+	["stack", 16.5, 4.5, 0], ["stack", 24, 11, 0], ["stack", 11.5, 25.5, 0], ["stack", 2.8, 2.8, 0],
+	["stack", 6.5, 17.5, 0], ["stack", 21.5, 17.5, 0],
 ]
 
-# Stations: id -> [x, z, facing x, facing z, room]
+const FURN_SIZE := {
+	"table": Vector3(1.8, 0.85, 0.9), "shelf": Vector3(2.0, 2.2, 0.5),
+	"cupboard": Vector3(1.3, 2.1, 0.65), "stack": Vector3(1.6, 2.2, 1.6),
+}
+
+# Stations: id -> [x, z, facing x, facing z]. All within reach of WORK_SPOT.
 const STATIONS := {
-	"lever_k": [6.5, 0.15, 0, 1, "kitchen"],
-	"keypad": [6.5, 9.85, 0, -1, "kitchen"],
-	"screen": [21.5, 0.12, 0, 1, "storage"],
-	"lever_s": [21.5, 9.85, 0, -1, "storage"],
-	"generator": [15.9, 6.95, 0, 1, "back"],
+	"screen": [14.0, 12.8, 0, 1],
+	"keypad": [15.1, 12.9, 0, 1],
+	"lever": [12.7, 14.3, 1, 0],
+	"generator": [15.4, 14.3, -1, 0],
 }
 
-const SURVIVOR_SPAWNS := [Vector3(8.3, 0, 3.6), Vector3(8.3, 0, 6.4)]
-const MONSTER_SPAWN := Vector3(14, 0, 11.5)
+const WORK_SPOT := Vector3(14.0, 0, 14.3)  # where the survivor doing the tasks stands
+const WATCH_SPOT := Vector3(14.0, 0, 15.6)  # where the flashlight holder starts
+const SURVIVOR_SPAWNS := [WORK_SPOT, WATCH_SPOT]
+const MONSTER_SPAWN := Vector3(26, 0, 26)
 
-const HALL_SPOTS := {
-	"front": [Vector2(11.4, 0.95), Vector2(13.2, 0.95), Vector2(15.0, 0.95), Vector2(16.6, 0.95),
-			Vector2(12.2, 3.05), Vector2(13.7, 3.05), Vector2(15.2, 3.05), Vector2(16.9, 3.05)],
-	"back": [Vector2(11.4, 6.95), Vector2(12.7, 6.95), Vector2(14.0, 6.95), Vector2(17.2, 6.95),
-			Vector2(11.2, 9.05), Vector2(12.3, 9.05), Vector2(15.7, 9.05), Vector2(16.9, 9.05)],
-	"pantry": [Vector2(12.45, 10.6), Vector2(12.45, 12.0), Vector2(13.3, 13.05),
-			Vector2(14.7, 13.05), Vector2(15.55, 12.0), Vector2(15.55, 10.6)],
-}
-
-const ROOM_SPOTS := 32
+const SPOTS := 160
 const PROP_R := 0.45  # footprint radius used for clearance
 const AGENT_R := 0.6  # half of the 1.2 m minimum path width
-const CELL := 0.2
-const COVER := 2.2  # target: an object within this distance of every point in a room
+const CELL := 0.4
+const COVER := 2.2  # target: an object within this distance of every point in the ring
 
-static var _room_spots := {}  # cached fixed "marked spots" per room
+static var _spots: Array = []  # cached fixed "marked spots"
 
 
 static func area_of(p: Vector3) -> String:
-	for k in AREAS:
-		if AREAS[k].has_point(Vector2(p.x, p.z)):
-			return k
-	return ""
+	if in_pantry(p):
+		return "pantry"
+	return "hall" if AREAS["hall"].has_point(Vector2(p.x, p.z)) else ""
 
 
 static func in_pantry(p: Vector3) -> bool:
@@ -93,19 +96,20 @@ static func build(world: Node3D) -> Dictionary:
 	sb.collision_layer = Props.L_WORLD
 	sb.collision_mask = 0
 	geo.add_child(sb)
-	# floor & ceiling
-	_slab(sb, Vector3(14, -0.1, 7), Vector3(30, 0.2, 16), COL_FLOOR)
-	_slab(sb, Vector3(14, H + 0.1, 7), Vector3(30, 0.2, 16), COL_CEIL)
+	var c := SIZE * 0.5
+	_slab(sb, Vector3(c, -0.1, c), Vector3(SIZE + 1, 0.2, SIZE + 1), COL_FLOOR)
+	_slab(sb, Vector3(c, H + 0.1, c), Vector3(SIZE + 1, 0.2, SIZE + 1), COL_CEIL)
 	for w in WALLS:
-		var a := Vector2(w[0], w[1])
-		var b := Vector2(w[2], w[3])
-		var c := (a + b) * 0.5
-		var size: Vector3
-		if is_equal_approx(a.x, b.x):
-			size = Vector3(WALL_T, H, absf(b.y - a.y) + WALL_T)
-		else:
-			size = Vector3(absf(b.x - a.x) + WALL_T, H, WALL_T)
-		_slab(sb, Vector3(c.x, H * 0.5, c.y), size, COL_WALL)
+		var r := _wall_rect(w)
+		_slab(sb, Vector3(r.get_center().x, H * 0.5, r.get_center().y), Vector3(r.size.x, H, r.size.y), COL_WALL)
+	for p in PILLARS:
+		_slab(sb, Vector3(p[0], H * 0.5, p[1]), Vector3(p[2], H, p[2]), COL_WALL)
+	# a faint disc marks the task island
+	var island := MeshInstance3D.new()
+	island.mesh = Props.cyl(2.2, 2.2, 0.01, 32)
+	island.material_override = Props.mat(COL_ISLAND)
+	island.position = Vector3(CENTER.x, 0.005, CENTER.y)
+	geo.add_child(island)
 	var furn := Node3D.new()
 	furn.name = "Furniture"
 	world.add_child(furn)
@@ -115,6 +119,10 @@ static func build(world: Node3D) -> Dictionary:
 	for id in STATIONS:
 		stations[id] = _build_station(world, id)
 	return stations
+
+
+static func _wall_rect(w: Array) -> Rect2:
+	return Rect2(Vector2(w[0], w[1]), Vector2.ZERO).expand(Vector2(w[2], w[3])).grow(WALL_T * 0.5)
 
 
 static func _slab(sb: StaticBody3D, center: Vector3, size: Vector3, color: Color) -> void:
@@ -154,15 +162,16 @@ static func _build_station(world: Node3D, id: String) -> Dictionary:
 	root.collision_layer = Props.L_FURN
 	root.position = pos
 	world.add_child(root)
-	root.look_at(pos - face, Vector3.UP)  # local -Z points away from the room, +Z into it
+	root.look_at(pos - face, Vector3.UP)  # local -Z points away from the worker, +Z towards them
 	var n := Node3D.new()
 	root.add_child(n)
-	var info := {"id": id, "pos": pos, "face": face, "front": pos + face * 0.9, "room": s[4], "node": root}
+	var info := {"id": id, "pos": pos, "face": face, "node": root}
 	var box_size := Vector3(0.6, 1.4, 0.3)
 	var metal := Color("#6C6A73")
 	match id:
-		"lever_k", "lever_s":
+		"lever":
 			Props.mi(n, Props.box(0.6, 0.9, 0.25), metal, Vector3(0, 0.95, 0.1))
+			Props.mi(n, Props.box(0.1, 0.5, 0.1), metal.darkened(0.3), Vector3(0, 0.25, 0.05))
 			var pivot := Node3D.new()
 			pivot.position = Vector3(0, 1.0, 0.25)
 			n.add_child(pivot)
@@ -172,19 +181,22 @@ static func _build_station(world: Node3D, id: String) -> Dictionary:
 			info["pivot"] = pivot
 			info["label"] = _label(n, "", Vector3(0, 1.75, 0.2))
 		"keypad":
+			Props.mi(n, Props.box(0.08, 1.0, 0.08), metal.darkened(0.3), Vector3(0, 0.5, 0))
 			Props.mi(n, Props.box(0.5, 0.65, 0.08), metal, Vector3(0, 1.3, 0.05))
 			for r in 4:
 				for c in 2:
 					Props.mi(n, Props.box(0.12, 0.09, 0.04), Color("#B8B4A8"), Vector3(-0.08 + c * 0.16, 1.48 - r * 0.12, 0.1))
 			info["label"] = _label(n, "KEYPAD", Vector3(0, 1.75, 0.1))
-			box_size = Vector3(0.6, 1.0, 0.2)
+			box_size = Vector3(0.5, 1.6, 0.2)
 		"screen":
+			for x in [-0.6, 0.6]:
+				Props.mi(n, Props.box(0.08, 1.2, 0.08), metal.darkened(0.3), Vector3(x, 0.6, 0))
 			Props.mi(n, Props.box(1.5, 0.8, 0.08), Color("#2A2D33"), Vector3(0, 1.6, 0.05))
 			Props.mi(n, Props.box(1.38, 0.66, 0.02), Color("#123A2A"), Vector3(0, 1.6, 0.1))
-			var l := _label(n, "", Vector3(0, 1.6, 0.12), 150)
+			var l := _label(n, "", Vector3(0, 1.6, 0.12), 90)
 			l.modulate = Color("#7CFFB0")
 			info["label"] = l
-			box_size = Vector3(1.5, 1.0, 0.2)
+			box_size = Vector3(1.5, 2.0, 0.2)
 		"generator":
 			Props.mi(n, Props.box(1.0, 1.0, 0.7), Color("#5E6B57"), Vector3(0, 0.5, 0.0))
 			Props.mi(n, Props.cyl(0.12, 0.12, 0.3), Color("#3A3A40"), Vector3(0.3, 1.15, -0.1))
@@ -205,32 +217,31 @@ static func _build_station(world: Node3D, id: String) -> Dictionary:
 	light.shadow_enabled = false
 	n.add_child(light)
 	info["light"] = light
-	info["half"] = Vector2(box_size.x, box_size.z) * 0.5
 	return info
+
+
+## Distance in xz from p to the spot in front of a station where it is used.
+static func station_dist(id: String, p: Vector3) -> float:
+	var s: Array = STATIONS[id]
+	return Vector2(p.x, p.z).distance_to(Vector2(s[0] + s[2] * 0.5, s[1] + s[3] * 0.5))
 
 
 # ------------------------------------------------------------------ object spots
 
-## Obstacles of a room as rects (world xz): interior walls, furniture, stations.
-static func _obstacles(rect: Rect2) -> Array:
+## Obstacles as rects (world xz): walls, pillars, furniture, stations.
+static func obstacles() -> Array:
 	var out: Array = []
 	for w in WALLS:
-		var a := Vector2(w[0], w[1])
-		var b := Vector2(w[2], w[3])
-		var r := Rect2(a, Vector2.ZERO).expand(b).grow(WALL_T * 0.5)
-		if rect.grow(-0.3).intersects(r):
-			out.append(r)
+		out.append(_wall_rect(w))
+	for p in PILLARS:
+		out.append(Rect2(Vector2(p[0], p[1]) - Vector2(p[2], p[2]) * 0.5, Vector2(p[2], p[2])))
 	for f in FURNITURE:
-		var size: Vector3 = {"table": Vector3(1.8, 0.85, 0.9), "shelf": Vector3(2.0, 2.2, 0.5), "cupboard": Vector3(1.3, 2.1, 0.65)}[f[0]]
+		var size: Vector3 = FURN_SIZE[f[0]]
 		var ext := Vector2(size.x, size.z) if int(f[3]) % 180 == 0 else Vector2(size.z, size.x)
-		var r := Rect2(Vector2(f[1], f[2]) - ext * 0.5, ext)
-		if rect.intersects(r):
-			out.append(r)
+		out.append(Rect2(Vector2(f[1], f[2]) - ext * 0.5, ext))
 	for id in STATIONS:
 		var s: Array = STATIONS[id]
-		var r := Rect2(Vector2(s[0], s[1]) - Vector2(0.75, 0.4), Vector2(1.5, 0.8))
-		if rect.intersects(r):
-			out.append(r)
+		out.append(Rect2(Vector2(s[0], s[1]) - Vector2(0.6, 0.6), Vector2(1.2, 1.2)))
 	return out
 
 
@@ -240,28 +251,26 @@ static func _rect_dist(r: Rect2, p: Vector2) -> float:
 	return sqrt(dx * dx + dz * dz)
 
 
-## Points that must stay clear: door approaches, station fronts, spawns.
-static func _keep_clear() -> Array:
-	var out: Array = []
+## Where clutter may go: inside the room, outside the island and the pantry, clear of the door.
+static func _clutter_ok(p: Vector2) -> bool:
+	if p.distance_to(CENTER) < CLEAR_R + PROP_R:
+		return false
+	if AREAS["pantry"].grow(0.6).has_point(p):
+		return false
 	for d in DOORS:
-		out.append([d, 1.6])
-	for id in STATIONS:
-		var s: Array = STATIONS[id]
-		out.append([Vector2(s[0] + s[2] * 0.9, s[1] + s[3] * 0.9), 1.2])
-	for sp in SURVIVOR_SPAWNS:
-		out.append([Vector2(sp.x, sp.z), 1.0])
-	return out
+		if p.distance_to(d) < 1.6:
+			return false
+	return AREAS["hall"].grow(-PROP_R - WALL_T * 0.5).has_point(p)
 
 
-## Fixed marked spots for a room (deterministic). Cached.
-static func room_spots(room: String) -> Array:
-	if _room_spots.has(room):
-		return _room_spots[room]
-	var rect: Rect2 = AREAS[room]
-	var obstacles := _obstacles(rect)
-	var clear := _keep_clear()
+## Fixed marked spots (deterministic). Cached.
+static func spots() -> Array:
+	if not _spots.is_empty():
+		return _spots
+	var rect: Rect2 = AREAS["hall"]
+	var obs := obstacles()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(room) + 4242
+	rng.seed = 4242
 	var nx := int(rect.size.x / CELL)
 	var nz := int(rect.size.y / CELL)
 	# blocked grid for an agent of radius AGENT_R
@@ -270,46 +279,45 @@ static func room_spots(room: String) -> Array:
 	for ix in nx:
 		for iz in nz:
 			var p := rect.position + Vector2((ix + 0.5) * CELL, (iz + 0.5) * CELL)
-			var b := p.x - rect.position.x < AGENT_R or rect.end.x - p.x < AGENT_R \
-					or p.y - rect.position.y < AGENT_R or rect.end.y - p.y < AGENT_R
-			for o in obstacles:
+			var b := false
+			for o in obs:
 				if _rect_dist(o, p) < AGENT_R:
 					b = true
+					break
 			blocked[ix * nz + iz] = 1 if b else 0
 	var base_components := _components(blocked, nx, nz)
-	var spots: Array = []
+	var out: Array = []
 	var tries := 0
-	while spots.size() < ROOM_SPOTS and tries < 6000:
+	while out.size() < SPOTS and tries < 12000:
 		tries += 1
 		var p: Vector2
 		var r := rng.randf()
-		if not spots.is_empty() and r < 0.45:
-			var anchor: Vector2 = spots[rng.randi() % spots.size()]
+		if not out.is_empty() and r < 0.45:
+			var anchor: Vector2 = out[rng.randi() % out.size()]
 			p = anchor + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.85, 1.25)
-		elif r < 0.75:
+		elif r < 0.65:
+			# hug an obstacle
+			var o: Rect2 = obs[rng.randi() % obs.size()]
+			var e := o.grow(PROP_R + 0.02)
 			var t := rng.randf()
 			match rng.randi() % 4:
-				0: p = Vector2(lerpf(rect.position.x, rect.end.x, t), rect.position.y + PROP_R)
-				1: p = Vector2(lerpf(rect.position.x, rect.end.x, t), rect.end.y - PROP_R)
-				2: p = Vector2(rect.position.x + PROP_R, lerpf(rect.position.y, rect.end.y, t))
-				_: p = Vector2(rect.end.x - PROP_R, lerpf(rect.position.y, rect.end.y, t))
+				0: p = Vector2(lerpf(e.position.x, e.end.x, t), e.position.y)
+				1: p = Vector2(lerpf(e.position.x, e.end.x, t), e.end.y)
+				2: p = Vector2(e.position.x, lerpf(e.position.y, e.end.y, t))
+				_: p = Vector2(e.end.x, lerpf(e.position.y, e.end.y, t))
 		else:
 			p = Vector2(rng.randf_range(rect.position.x, rect.end.x), rng.randf_range(rect.position.y, rect.end.y))
-		if not rect.grow(-PROP_R + 0.01).has_point(p):
+		if not _clutter_ok(p):
 			continue
 		var ok := true
-		for s in spots:
+		for s in out:
 			if p.distance_to(s) < 0.85:
 				ok = false
 				break
 		if not ok:
 			continue
-		for o in obstacles:
+		for o in obs:
 			if _rect_dist(o, p) < PROP_R:
-				ok = false
-				break
-		for c in clear:
-			if p.distance_to(c[0]) < c[1]:
 				ok = false
 				break
 		if not ok:
@@ -325,9 +333,9 @@ static func room_spots(room: String) -> Array:
 		if _components(trial, nx, nz) > base_components:
 			continue
 		blocked = trial
-		spots.append(p)
-	_room_spots[room] = spots
-	return spots
+		out.append(p)
+	_spots = out
+	return out
 
 
 static func _components(blocked: PackedByteArray, nx: int, nz: int) -> int:
@@ -362,90 +370,89 @@ static func _components(blocked: PackedByteArray, nx: int, nz: int) -> int:
 	return count
 
 
-## Host: picks this round's objects. Returns [[type, x, z, yaw], ...].
-static func generate_layout(rng: RandomNumberGenerator) -> Array:
+## Sample points of the clutter ring, used to check cover.
+static func ring_points() -> Array:
 	var out: Array = []
-	for room in ["kitchen", "storage"]:
-		out.append_array(_fill(rng, room_spots(room), Config.i("objects_room"), room, Config.i("min_per_type")))
-	for hall in ["front", "back", "pantry"]:
-		var n := Config.i("objects_pantry") if hall == "pantry" else Config.i("objects_hall")
-		out.append_array(_fill(rng, HALL_SPOTS[hall], n, hall, 0))
+	var obs := obstacles()
+	for ix in 28:
+		for iz in 28:
+			var q := Vector2(ix + 0.5, iz + 0.5)
+			if q.distance_to(CENTER) < CLEAR_R or AREAS["pantry"].has_point(q):
+				continue
+			var inside := false
+			for o in obs:
+				if o.has_point(q):
+					inside = true
+					break
+			if not inside:
+				out.append(q)
 	return out
 
 
-static func _fill(rng: RandomNumberGenerator, spots: Array, n: int, area: String, min_per_type: int) -> Array:
-	n = mini(n, spots.size())
-	var pool: Array = range(spots.size())
+## Cover that is always there: furniture, pillars, and points along the walls.
+static func fixed_cover() -> Array:
+	var out: Array = []
+	for f in FURNITURE:
+		out.append(Vector2(f[1], f[2]))
+	for p in PILLARS:
+		out.append(Vector2(p[0], p[1]))
+	for w in WALLS:
+		var a := Vector2(w[0], w[1])
+		var b := Vector2(w[2], w[3])
+		var n := maxi(1, int(a.distance_to(b) / 1.5))
+		for k in n + 1:
+			out.append(a.lerp(b, float(k) / n))
+	return out
+
+
+## Host: picks this round's objects. Returns [[type, x, z, yaw], ...].
+static func generate_layout(rng: RandomNumberGenerator) -> Array:
+	var sp := spots()
+	var n := mini(Config.i("objects"), sp.size())
+	var pool: Array = range(sp.size())
 	_shuffle(rng, pool)
 	var chosen: Array = []
-	# guarantee objects near each station in this area
-	for id in STATIONS:
-		var s: Array = STATIONS[id]
-		if s[4] != area:
-			continue
-		var sp := Vector2(s[0], s[1])
-		var have := 0
-		for k in chosen:
-			if spots[k].distance_to(sp) <= 4.0:
-				have += 1
-		for k in pool.duplicate():
-			if have >= Config.i("station_objects") or chosen.size() >= n:
-				break
-			if spots[k].distance_to(sp) <= 4.0:
-				chosen.append(k)
-				pool.erase(k)
-				have += 1
-	# cover the room: while some point is > COVER m from any object/furniture, add the
+	# cover the ring: while some point is > COVER m from any object or fixed cover, add the
 	# free spot nearest to the worst point; then fill the rest at random
-	if AREAS[area].size.x >= 10.0:
-		var cover_pts: Array = []
-		for f in FURNITURE:
-			if AREAS[area].has_point(Vector2(f[1], f[2])):
-				cover_pts.append(Vector2(f[1], f[2]))
-		while chosen.size() < n and not pool.is_empty():
-			var worst := _worst_point(area, spots, chosen, cover_pts)
-			if worst[1] <= COVER:
-				break
-			var best_k: int = pool[0]
-			for k in pool:
-				if spots[k].distance_to(worst[0]) < spots[best_k].distance_to(worst[0]):
-					best_k = k
-			chosen.append(best_k)
-			pool.erase(best_k)
+	var pts := ring_points()
+	var best_d := PackedFloat32Array()
+	best_d.resize(pts.size())
+	best_d.fill(99.0)
+	var cover := fixed_cover()
+	for j in pts.size():
+		for c in cover:
+			best_d[j] = minf(best_d[j], pts[j].distance_to(c))
+	while chosen.size() < n and not pool.is_empty():
+		var worst := 0
+		for j in pts.size():
+			if best_d[j] > best_d[worst]:
+				worst = j
+		if best_d[worst] <= COVER:
+			break
+		var best_k: int = pool[0]
+		for k in pool:
+			if sp[k].distance_to(pts[worst]) < sp[best_k].distance_to(pts[worst]):
+				best_k = k
+		chosen.append(best_k)
+		pool.erase(best_k)
+		for j in pts.size():
+			best_d[j] = minf(best_d[j], pts[j].distance_to(sp[best_k]))
 	for k in pool:
 		if chosen.size() >= n:
 			break
 		chosen.append(k)
 	var types: Array = []
 	for t in Props.TYPES:
-		for j in min_per_type:
+		for j in Config.i("min_per_type"):
 			types.append(t)
 	while types.size() < chosen.size():
 		types.append(Props.TYPES[rng.randi() % Props.TYPES.size()])
 	_shuffle(rng, types)
 	var out: Array = []
 	for j in chosen.size():
-		var p: Vector2 = spots[chosen[j]]
+		var p: Vector2 = sp[chosen[j]]
 		out.append([types[j], p.x, p.y, rng.randf() * TAU])
 	return out
-
-
-## [point, distance] of the room point farthest from any chosen spot or furniture.
-static func _worst_point(area: String, spots: Array, chosen: Array, extra: Array) -> Array:
-	var rect: Rect2 = AREAS[area]
-	var pts: Array = extra.duplicate()
-	for k in chosen:
-		pts.append(spots[k])
-	var worst := [rect.get_center(), 0.0]
-	for ix in 20:
-		for iz in 20:
-			var q := rect.position + Vector2((ix + 0.5) * rect.size.x / 20.0, (iz + 0.5) * rect.size.y / 20.0)
-			var best := 99.0
-			for p in pts:
-				best = minf(best, q.distance_to(p))
-			if best > worst[1]:
-				worst = [q, best]
-	return worst
 
 
 static func _shuffle(rng: RandomNumberGenerator, a: Array) -> void:

@@ -104,7 +104,7 @@ func _tile_window(i: int) -> void:
 func _setup_inputs() -> void:
 	var keys := {
 		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"use": KEY_E, "give": KEY_G, "gadget": KEY_Q, "kill": KEY_F, "tune": KEY_F1,
+		"use": KEY_E, "give": KEY_G, "gadget": KEY_Q, "kill": KEY_F, "tune": KEY_F1, "controls": KEY_I,
 		"dbg_catch": KEY_F5, "dbg_recharge": KEY_F6, "dbg_lights": KEY_F7,
 	}
 	for action in keys:

@@ -190,7 +190,7 @@ static func spawn_prop(parent: Node3D, type: String, pos: Vector3, yaw: float) -
 	return sb
 
 
-## Fixed furniture: "table", "shelf", "cupboard". Returns the body; footprint size in meta.
+## Fixed furniture: "table", "shelf", "cupboard", "stack". Returns the body; footprint size in meta.
 static func spawn_furniture(parent: Node3D, type: String, pos: Vector3, yaw_deg: float) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.collision_layer = L_FURN
@@ -227,6 +227,15 @@ static func spawn_furniture(parent: Node3D, type: String, pos: Vector3, yaw_deg:
 			mi(n, box(0.02, 1.9, 0.01), c.darkened(0.4), Vector3(0, 1.05, -0.33))
 			for x in [-0.1, 0.1]:
 				mi(n, sph(0.04), Color("#B89A5A"), Vector3(x, 1.1, -0.35))
+		"stack":
+			# big stacked crates: tall cover, not copyable
+			size = Vector3(1.6, 2.2, 1.6)
+			var c := Color("#7E6443")
+			mi(n, box(1.6, 1.1, 1.6), c, Vector3(0, 0.55, 0))
+			mi(n, box(1.1, 1.1, 1.1), c.lightened(0.06), Vector3(0.2, 1.65, -0.15), Vector3(0, 12, 0))
+			for x in [-0.78, 0.78]:
+				for z in [-0.78, 0.78]:
+					mi(n, box(0.1, 1.12, 0.1), c.darkened(0.3), Vector3(x, 0.56, z))
 	var cs := CollisionShape3D.new()
 	cs.shape = _bs(size.x, size.y, size.z)
 	cs.position = Vector3(0, size.y * 0.5, 0)

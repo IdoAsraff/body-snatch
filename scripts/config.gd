@@ -9,7 +9,7 @@ signal changed(key: String)
 
 const DEFS := [
 	# --- Round ---
-	["round_time", 420.0, 30.0, 1800.0, 5.0, "Round", "Round length after lights out (s)", false],
+	["round_time", 300.0, 30.0, 1800.0, 5.0, "Round", "Round length after lights out (s)", false],
 	["sw_memorise", true, 0, 1, 1, "Round", "Switch: memorise phase with lights on", false],
 	["memorise_time", 10.0, 1.0, 60.0, 1.0, "Round", "Memorise phase length (s)", false],
 
@@ -84,7 +84,7 @@ const DEFS := [
 	["shot_catch_block", 15.0, 0.0, 120.0, 0.5, "Monster", "After a non-lethal hit, catching blocked for (s)", true],
 
 	# --- Hunger ---
-	["sw_hunger", true, 0, 1, 1, "Hunger", "Switch: monster hunger", true],
+	["sw_hunger", false, 0, 1, 1, "Hunger", "Switch: monster hunger (eat in the pantry corner)", true],
 	["hunger_time", 60.0, 5.0, 600.0, 5.0, "Hunger", "A full hunger meter lasts (s)", true],
 	["growl_interval", 5.0, 0.5, 60.0, 0.5, "Hunger", "When starving, growl every (s)", true],
 	["growl_range", 15.0, 1.0, 100.0, 1.0, "Hunger", "Growl heard within (m)", true],
@@ -98,15 +98,16 @@ const DEFS := [
 
 	# --- Tasks ---
 	["sw_task_code", true, 0, 1, 1, "Tasks", "Switch: code task", false],
-	["sw_task_levers", true, 0, 1, 1, "Tasks", "Switch: twin levers task", false],
+	["sw_task_lever", true, 0, 1, 1, "Tasks", "Switch: lever task (hold E)", false],
 	["sw_task_gen", true, 0, 1, 1, "Tasks", "Switch: generator task", false],
 	["task_completions", 2, 1, 10, 1, "Tasks", "Completions needed per task", false],
+	["sw_light_no_tasks", true, 0, 1, 1, "Tasks", "Switch: whoever holds the flashlight can't use stations", true],
 	["task_lock_time", 20.0, 0.0, 120.0, 1.0, "Tasks", "Task locks after a completion for (s)", true],
 	["use_range", 1.8, 0.5, 5.0, 0.1, "Tasks", "Max distance to use a station (m)", true],
 	["code_length", 4, 1, 8, 1, "Tasks", "Symbols in the code", true],
 	["code_change_time", 20.0, 3.0, 120.0, 1.0, "Tasks", "Code changes every (s)", true],
 	["key_delay", 0.2, 0.0, 3.0, 0.05, "Tasks", "Keypad press registers after (s)", true],
-	["lever_hold_time", 8.0, 0.5, 60.0, 0.5, "Tasks", "Both levers held together for (s)", true],
+	["lever_hold_time", 6.0, 0.5, 60.0, 0.5, "Tasks", "Hold the lever for (s)", true],
 	["gen_hits", 5, 1, 20, 1, "Tasks", "Generator hits needed", true],
 	["gen_needle_speed", 0.9, 0.1, 5.0, 0.05, "Tasks", "Generator needle sweeps per second", true],
 	["gen_zone_width", 0.16, 0.02, 0.8, 0.01, "Tasks", "Generator green zone width (fraction of bar)", true],
@@ -116,13 +117,14 @@ const DEFS := [
 	["imp_slip_interval", 3.0, 0.5, 30.0, 0.25, "Impostor", "Impostor lever grip slips every (s)", true],
 	["imp_slip_window", 0.5, 0.1, 5.0, 0.05, "Impostor", "Impostor must re-press E within (s)", true],
 	["imp_needle_mult", 1.5, 1.0, 5.0, 0.05, "Impostor", "Impostor generator needle speed multiplier", true],
+	["imp_swirl", 1.0, 0.0, 3.0, 0.05, "Impostor", "Strength of the swirl the impostor sees at the task stations (0 = off)", true],
+	["sw_imp_empty_gun", true, 0, 1, 1, "Impostor", "Switch: the impostor's gun is empty (it only clicks)", true],
+	["imp_battery_off_min", 0.25, 0.0, 1.0, 0.01, "Impostor", "Impostor's flashlight reading is off by at least (fraction of full)", true],
+	["imp_battery_off_max", 0.45, 0.0, 1.0, 0.01, "Impostor", "Impostor's flashlight reading is off by at most (fraction of full)", true],
 
 	# --- Map ---
-	["objects_room", 22, 0, 32, 1, "Map", "Copyable objects per room (max 32 spots)", false],
-	["objects_hall", 5, 0, 8, 1, "Map", "Copyable objects per hall (max 8 spots)", false],
-	["objects_pantry", 4, 0, 6, 1, "Map", "Copyable objects in the pantry (max 6 spots)", false],
-	["min_per_type", 2, 0, 4, 1, "Map", "Minimum of each object type per room", false],
-	["station_objects", 3, 0, 8, 1, "Map", "Objects guaranteed within 4 m of each task station", false],
+	["objects", 110, 0, 160, 1, "Map", "Copyable objects in the room (max 160 spots)", false],
+	["min_per_type", 4, 0, 10, 1, "Map", "Minimum of each object type", false],
 
 	# --- Sound ---
 	["hum_db", -22.0, -60.0, 0.0, 1.0, "Sound", "Room hum volume (dB)", true],

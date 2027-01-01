@@ -17,7 +17,27 @@ var big: Label
 var seen: Label
 var hint: Label
 var victim_msg: Label
+var alert: Label  # monster: catch range banner under the crosshair
+var side: RichTextLabel  # monster: objects it can become
+var help: PanelContainer  # controls, toggled with I
+var help_text: RichTextLabel
+var swirl: ColorRect  # impostor's warped view of the stations
 var _big_t := 0.0
+
+const SWIRL_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+uniform float strength = 0.0;
+void fragment() {
+	vec2 aspect = vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
+	vec2 d = (SCREEN_UV - 0.5) * aspect;
+	float a = strength * 0.3 * (0.6 + 0.4 * sin(TIME * 0.8)) * smoothstep(0.7, 0.0, length(d));
+	d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+	vec2 uv = d / aspect + 0.5;
+	uv += strength * 0.006 * vec2(sin(uv.y * 38.0 + TIME * 3.1), cos(uv.x * 31.0 + TIME * 2.7));
+	COLOR = texture(screen_tex, clamp(uv, 0.0, 1.0));
+}
+"""
 
 # keypad
 var keypad: PanelContainer
@@ -67,8 +87,35 @@ func _ready() -> void:
 	victim_msg.text = "You've been taken. Don't react.\nHelp the monster fool your friend."
 	victim_msg.modulate = Color("#C9A8FF")
 	victim_msg.visible = false
+	alert = _label(22, Control.PRESET_CENTER, HORIZONTAL_ALIGNMENT_CENTER)
+	alert.position.y += 60
+	side = RichTextLabel.new()
+	side.bbcode_enabled = true
+	side.fit_content = true
+	side.scroll_active = false
+	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	side.custom_minimum_size = Vector2(260, 0)
+	side.add_theme_font_size_override("normal_font_size", 20)
+	side.add_theme_font_size_override("bold_font_size", 20)
+	side.add_theme_color_override("font_outline_color", Color.BLACK)
+	side.add_theme_constant_override("outline_size", 6)
+	add_child(side)
+	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE)
+	side.grow_vertical = Control.GROW_DIRECTION_BOTH
+	side.position.x += 18
 	_build_keypad()
 	_build_gen()
+	swirl = _rect(Color.WHITE)
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = SWIRL_SHADER
+	swirl.material = sm
+	swirl.visible = false
+	var keys := _label(18, Control.PRESET_TOP_LEFT, HORIZONTAL_ALIGNMENT_LEFT)
+	keys.position += Vector2(18, 14)
+	keys.text = "I  controls"
+	keys.modulate = Color(1, 1, 1, 0.6)
+	_build_help()
 
 
 func _rect(c: Color) -> ColorRect:
@@ -94,6 +141,35 @@ func _label(size: int, preset: int, align: int) -> Label:
 	if preset == Control.PRESET_CENTER:
 		l.grow_vertical = Control.GROW_DIRECTION_BOTH
 	return l
+
+
+func set_swirl(strength: float) -> void:
+	swirl.visible = strength > 0.001
+	(swirl.material as ShaderMaterial).set_shader_parameter("strength", strength)
+
+
+func _build_help() -> void:
+	help = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.9)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(22)
+	help.add_theme_stylebox_override("panel", sb)
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(help)
+	help_text = RichTextLabel.new()
+	help_text.bbcode_enabled = true
+	help_text.fit_content = true
+	help_text.scroll_active = false
+	help_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	help_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_text.add_theme_font_size_override("normal_font_size", 19)
+	help_text.add_theme_font_size_override("bold_font_size", 24)
+	help.add_child(help_text)
+	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	help.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	help.grow_vertical = Control.GROW_DIRECTION_BOTH
+	help.visible = false
 
 
 func show_big(text: String, secs: float) -> void:
@@ -151,7 +227,7 @@ func _build_keypad() -> void:
 	var v: VBoxContainer = pv[1]
 	kp_entry = Label.new()
 	kp_entry.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	kp_entry.add_theme_font_size_override("font_size", 56)
+	kp_entry.add_theme_font_size_override("font_size", 44)
 	v.add_child(kp_entry)
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -161,8 +237,8 @@ func _build_keypad() -> void:
 	for k in SYMBOLS.size():
 		var b := Button.new()
 		b.text = "%s\n%d" % [SYMBOLS[k], k + 1]
-		b.custom_minimum_size = Vector2(90, 90)
-		b.add_theme_font_size_override("font_size", 30)
+		b.custom_minimum_size = Vector2(72, 64)
+		b.add_theme_font_size_override("font_size", 24)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(press_key.bind(k))
 		grid.add_child(b)
@@ -170,6 +246,10 @@ func _build_keypad() -> void:
 	kp_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	kp_status.add_theme_font_size_override("font_size", 22)
 	v.add_child(kp_status)
+	# at the bottom, so the code screen above stays in view
+	keypad.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	keypad.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	keypad.position.y -= 16
 
 
 func open_keypad(delay: float) -> void:
@@ -177,7 +257,7 @@ func open_keypad(delay: float) -> void:
 	_kp_entered = []
 	_kp_pending = -1
 	_kp_wait = false
-	kp_status.text = "Enter the code from the storage room screen (keys 1-8 or click)"
+	kp_status.text = "Enter the code shown on the screen (keys 1-8 or click)"
 	_kp_refresh()
 	keypad.visible = true
 

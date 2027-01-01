@@ -37,6 +37,7 @@ var flash: SpotLight3D
 var flash_model: Node3D
 var glow: OmniLight3D
 var xray: MeshInstance3D
+var xray_hot := false  # monster's screen: this survivor is in catch range
 var blob: Node3D
 var prop_holder: Node3D
 var shape_node: CollisionShape3D
@@ -299,7 +300,8 @@ func _process(dt: float) -> void:
 		glow.omni_range = Config.f("glow_radius")
 		glow.light_energy = Config.f("glow_energy")
 	if xray and xray.visible:
-		(xray.material_override as StandardMaterial3D).albedo_color.a = Config.f("xray_alpha")
+		var c := Color(1.0, 0.1, 0.1, 0.6) if xray_hot else Color(color.r, color.g, color.b, Config.f("xray_alpha"))
+		(xray.material_override as StandardMaterial3D).albedo_color = c
 
 
 func _monster_sounds(dt: float) -> void:

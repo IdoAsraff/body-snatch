@@ -131,40 +131,46 @@ func _run_host() -> void:
 # --- scenarios: each returns the outcome key it expects ---
 
 func _sc_tasks1() -> String:
-	# code: stand at the keypad, enter the current code (and one wrong one first)
-	tp(1, Vector3(6.5, 0, 9.1))
-	tp(2, Vector3(6.5, 0, 0.9))
+	# everything happens at the island: the flashlight holder may not work, the other does it all
+	var w: int = 3 - S.fl_holder
+	var l: int = S.fl_holder
+	tp(w, MapBuilder.WORK_SPOT)
+	tp(l, MapBuilder.WORK_SPOT + Vector3(0, 0, 0.8))
 	await _settle()
-	send(1, "code", [[9, 9, 9, 9]])
+	send(l, "code", [S.code.duplicate()])
+	send(l, "lever", [true])
+	send(l, "gen", [true])
+	_check(S.done.code == 0 and S.lever_by == 0 and S.gen_prog == 0, "flashlight holder can't use stations")
+	send(w, "code", [[9, 9, 9, 9]])
 	_check(S.done.code == 0, "wrong code rejected")
 	for k in 2:
-		send(1, "code", [S.code.duplicate()])
+		send(w, "code", [S.code.duplicate()])
 	_check(S.done.code == 2, "code task completed twice")
-	# levers: survivor 1 kitchen lever, survivor 2 storage lever
-	tp(1, Vector3(6.5, 0, 0.9))
-	tp(2, Vector3(21.5, 0, 9.1))
-	await _settle()
 	for k in 2:
-		send(1, "lever", ["lever_k", true])
-		await _sleep(0.3)
-		_check(S.lever_prog == 0.0, "one lever alone does not progress")
-		send(2, "lever", ["lever_s", true])
-		await _sleep(1.4)
-	_check(S.done.levers == 2, "levers completed twice")
-	tp(1, Vector3(15.9, 0, 7.8))
-	await _settle()
-	send(1, "gen", [true])
-	send(1, "gen", [false])
+		send(w, "lever", [true])
+		await _sleep(0.4)
+		_check(S.lever_by == w and S.lever_prog > 0.0, "holding the lever alone progresses")
+		await _sleep(1.0)
+	_check(S.done.lever == 2, "lever completed twice")
+	# handing over the flashlight while holding the lever lets go of it
+	send(w, "lever", [true])
+	await _sleep(0.2)
+	send(l, "give")
+	await _sleep(0.2)
+	_check(S.lever_by == 0, "receiving the flashlight releases the lever")
+	send(w, "give")
+	send(w, "gen", [true])
+	send(w, "gen", [false])
 	_check(S.gen_prog == 0, "generator miss removes a hit")
 	for k in 10:
-		send(1, "gen", [true])
+		send(w, "gen", [true])
 	_check(S.done.gen == 2, "generator completed twice")
 	return "tasks1"
 
 
 func _sc_mkill() -> String:
-	tp(1, Vector3(8.3, 0, 3.0))
-	tp(0, Vector3(8.3, 0, 7.0))
+	tp(1, Vector3(14, 0, 15.6))
+	tp(0, Vector3(14, 0, 19.6))
 	await _settle()
 	send(1, "shoot", [-1])
 	_check(S.jam_until[1] > S.now, "miss jams the gun")
@@ -193,21 +199,21 @@ func _sc_s2win_tasks() -> String:
 	# the real survivor's gadget reads the true distance to the impostor
 	S.gadget_holder = 2
 	S.gadget_used = false
-	tp(1, Vector3(8.3, 0, 3.0))
-	tp(2, Vector3(8.3, 0, 5.0))
+	tp(1, Vector3(14, 0, 15.6))
+	tp(2, Vector3(14, 0, 17.6))
 	await _settle()
 	send(2, "gadget")
 	_check(S.gadget_used, "gadget used up")
-	for t in ["code", "code", "levers", "levers", "gen", "gen"]:
+	for t in ["code", "code", "lever", "lever", "gen", "gen"]:
 		S._complete(t)
 	return "s2win_tasks"
 
 
 func _sc_s2win_shot() -> String:
 	# real catch path: monster next to survivor 1, presses catch
-	tp(1, Vector3(8.3, 0, 3.0))
-	tp(0, Vector3(8.3, 0, 4.0))
-	tp(2, Vector3(8.3, 0, 9.0))
+	tp(1, Vector3(14, 0, 15.6))
+	tp(0, Vector3(14, 0, 16.6))
+	tp(2, Vector3(14, 0, 20.0))
 	await _sleep(0.5)
 	send(0, "catch", [2])
 	_check(S.stage == 1 and S.catch_cd_until > S.now, "catch on a far survivor fails and starts cooldown")
@@ -215,13 +221,20 @@ func _sc_s2win_shot() -> String:
 	send(0, "catch", [1])
 	_check(S.stage == 2 and S.victim_body == 1, "real catch within range works")
 	await _sleep(0.5)
-	# impostor flashlight never drains
+	# the impostor's flashlight reading is off; the real battery drains as usual
 	S.fl_holder = 1
 	S.fl_on = true
 	var b := S.battery
 	await _sleep(0.5)
-	_check(S.battery == b and S.fake_battery < S.battery, "impostor's real battery does not drain, fake one does")
-	tp(2, Vector3(8.3, 0, 8.0))
+	var real := S.battery / Config.f("battery_time")
+	_check(S.battery < b, "impostor's flashlight drains")
+	_check(absf(S._battery_shown(1) - real) >= Config.f("imp_battery_off_min") - 0.01 and S._battery_shown(2) == real,
+			"impostor's battery reading is off, the survivor's is real")
+	# the impostor's gun is empty: no bullet used, no jam, no damage
+	var a: int = S.ammo[1]
+	S._on_msg(S.monster_peer, "shoot", [2])
+	_check(S.phase == "play" and S.ammo[1] == a and S.jam_until[1] <= S.now, "impostor's gun only clicks")
+	tp(2, Vector3(14, 0, 19.0))
 	await _settle()
 	send(2, "shoot", [1])
 	return "s2win_shot"
@@ -229,12 +242,9 @@ func _sc_s2win_shot() -> String:
 
 func _sc_kill() -> String:
 	await _catch_by_debug(2)
-	tp(2, Vector3(8.3, 0, 3.0))
-	tp(1, Vector3(8.3, 0, 4.0))
+	tp(2, Vector3(14, 0, 15.6))
+	tp(1, Vector3(14, 0, 16.6))
 	await _sleep(0.5)
-	var a: int = S.ammo[2]
-	S._on_msg(S.monster_peer, "shoot", [1])
-	_check(S.phase == "play" and S.ammo[2] == a - 1 and S.jam_until[2] <= S.now, "impostor hitting the survivor: no damage, no jam")
 	S._on_msg(S.monster_peer, "kill", [])
 	_check(S.phase == "play", "kill refused before recharge")
 	S._debug(["recharge"])
@@ -243,8 +253,8 @@ func _sc_kill() -> String:
 
 
 func _sc_ff() -> String:
-	tp(1, Vector3(8.3, 0, 3.0))
-	tp(2, Vector3(8.3, 0, 6.0))
+	tp(1, Vector3(14, 0, 15.6))
+	tp(2, Vector3(14, 0, 18.6))
 	await _settle()
 	send(1, "shoot", [2])
 	return "ff"
@@ -268,7 +278,7 @@ func _preview(view: String) -> void:
 	await Net.host(7791, false)
 	Net.players[2] = {"name": "B", "score": 0}
 	Net.players[3] = {"name": "C", "score": 0}
-	main.monster_offset = 0 if view == "monster" else 1
+	main.monster_offset = 0 if view in ["monster", "impostor"] else 1
 	main._on_start()
 	S = main.server
 	await _wait(func() -> bool: return main.game != null and main.game.my_body != null)
@@ -276,23 +286,41 @@ func _preview(view: String) -> void:
 	if view != "lit":
 		S.phase_t = 0.0
 	await _sleep(0.3)
+	if view == "impostor":
+		S._debug(["catch", 1])
+		await _sleep(0.5)
 	var me: Body = g.my_body
 	match view:
 		"monster":
-			me.snap_to(Vector3(13.5, 0, 8.0), PI * 0.5, 0.0)
-			me.cam_yaw = PI * 0.5
+			me.snap_to(Vector3(14, 0, 19.5), 0.0, 0.0)
+			me.cam_yaw = 0.0
 			me.cam_pitch = -0.3
 		"disguise":
 			g.lights_debug = true
-			me.snap_to(Vector3(9.0, 0, 6.6), PI * 0.5, -0.25)
+			me.snap_to(Vector3(14, 0, 15.6), PI, -0.25)
 			var m: Body = g.bodies[0]
-			m.snap_to(Vector3(5.6, 0, 7.4), 0.4, 0.0)
+			m.snap_to(Vector3(14.6, 0, 18.5), 0.4, 0.0)
 			m.set_form(Props.TYPES.find(main.args.get("type", "barrel")))
+		"impostor":
+			me.snap_to(MapBuilder.WORK_SPOT, 0.0, 0.1)
+		"top":
+			g.lights_debug = true
+			var c := Camera3D.new()
+			g.add_child(c)
+			c.position = Vector3(14, 30, 14)
+			c.rotation_degrees.x = -90
+			c.current = true
+			for n in g.find_children("*", "MeshInstance3D", true, false):
+				if n.global_position.y > MapBuilder.H:
+					n.visible = false  # the ceiling
 		_:
-			me.snap_to(Vector3(9.0, 0, 6.6), PI * 0.5, -0.12)
+			me.snap_to(Vector3(14, 0, 15.6), PI, -0.12)
 			if view == "flash":
 				S.fl_holder = 1
 				S.fl_on = true
+	if main.args.has("help"):
+		g.hud.help.visible = true
+		g.hud.help_text.text = g._controls_text()
 	await _sleep(1.5)
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(main.args.shot)

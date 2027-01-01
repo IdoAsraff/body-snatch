@@ -3,6 +3,8 @@
 Greybox prototype to test one idea: **your friend's voice is real, but their body is now the monster.**
 Godot 4.8, GDScript, primitive shapes only. Voice runs over Discord: everyone joins one call, and the monster mutes their mic.
 
+**The round:** one big dark room. The two survivors stand on a small island in the middle, where all the task stations are. One of them works the stations; the one holding the flashlight can't work and keeps watch instead. The monster starts in a corner and creeps in through clutter, walls and crate stacks, disguised as objects. It's a game of red light, green light: the monster moves while nobody is looking, and the survivors try to spot (and shoot) the object that wasn't there before. If the monster catches a survivor, it takes over their body and has to pass as them. Its tells: its gun only clicks, its flashlight battery reading is wrong, and it sees the stations through a swirl.
+
 ## Running it
 
 **Easiest:** download the game from [Releases](https://github.com/IdoAsraff/body-snatch/releases/latest), unzip and open it. Nothing else to install.
@@ -47,19 +49,25 @@ If anyone disconnects, the round ends and everyone returns to the lobby. Scores 
 
 ## Controls
 
+Press **I** in a round to see your own controls, which depend on your role.
+
 | Key | Survivor / impostor | Monster (stage 1) |
 |---|---|---|
 | WASD, mouse | Move, look | Move, look (third person) |
-| Left click | Shoot | Catch |
-| Right click | Flashlight on/off | Morph into the object you aim at / back to true form |
-| E | Use station (hold at levers) | Eat (hold, in the pantry) |
+| Left click | Shoot (empty gun: a dry click) | Catch (when the ring turns red) |
+| Right click | Flashlight on/off | Become the object you aim at / back to true form |
+| 1–8, 0 | — | Become the nearest object of that type (list on the left) / true form |
+| E | Use station (hold at the lever). Not while holding the flashlight | Eat (hold, in the pantry; only with hunger on) |
 | G | Hand over flashlight, else gadget | — |
 | Q | Use gadget | — |
 | F | Kill (impostor, when ready) | — |
+| I | Controls | Controls |
 | Esc | Free the mouse / leave a station | |
 | F1 | Tuning panel (host only) | |
 
-Stations: **keypad** (kitchen) takes the 4 symbols shown on the **screen** (storage room). Use keys 1–8 or click. The symbols are `+ # @ % & $ = ?`, read aloud as plus, hash, at, percent, and, dollar, equals, question. **Levers**: one per room, both held with E at the same time. **Generator** (back hall): click or press Space when the needle is in the green. Leave any station with WASD, E or Esc.
+Stations, all on the centre island within reach of one spot: **keypad** takes the 4 symbols shown on the **screen** right next to it (keys 1–8 or click). The symbols are `+ # @ % & $ = ?`. **Lever**: hold E. **Generator**: click or press Space when the needle is in the green. Leave any station with WASD, E or Esc. Whoever holds the flashlight can't use stations (switch `sw_light_no_tasks`). Hand it over with G to swap jobs.
+
+The monster sees how far the nearest survivor is under its crosshair. When one is in catch range (and no wall is in between), the ring on the floor, the crosshair and that survivor's outline turn red and it says `IN RANGE - CLICK TO CATCH`.
 
 ## Tuning (F1, host only)
 
@@ -77,14 +85,14 @@ Every gameplay number and on/off switch is listed in `scripts/config.gd` with it
 - `scripts/server.gd`: host authority (rules, timers, scoring, secrets)
 - `scripts/game.gd`: client side of a round (world, input, vision, stations)
 - `scripts/body.gd`: one character script for survivors, the monster and the stolen body
-- `scripts/map.gd`, `scripts/props.gd`: level, furniture, stations, object spots and meshes
+- `scripts/map.gd`, `scripts/props.gd`: the room, terrain, furniture, stations, object spots and meshes
 - `scripts/hud.gd`, `scripts/tuning_panel.gd`, `scripts/main.gd`, `scripts/sfx.gd`: UI, lobby and generated sounds
 - `tests/online.sh [way ...]`: the same scripted rounds over every way of connecting, in parallel
-- `tests/autotest.sh [lag_ms]`: runs 3 headless instances and plays one scripted round per scoring-table row. This checks the rules, not balance. `tests/run.sh tests/test_map.tscn` checks the object-layout rules.
+- `tests/autotest.sh [lag_ms]`: runs 3 headless instances and plays one scripted round per scoring-table row. This checks the rules, not balance. `tests/run.sh tests/test_map.tscn` checks the object-layout rules. Screenshots (needs a window): `Godot --path . -- --debug --autotest=preview:VIEW --shot=out.png` with VIEW `top`, `monster`, `impostor`, `disguise`, `flash` or `lit`; add `--help=1` to show the controls panel.
 
 ## How the catch works (important for testing)
 
-The victim's character node is never replaced. The host gives control of that body to the monster's player. The monster's client starts driving it, and the victim's client keeps the same camera but loses control. The other survivor's client receives exactly one message: the monster's own body disappears. That's only visible if they were looking at it. Their HUD, sounds and messages don't change, and nothing is printed to the console. Secret data (stage, recharge, fake readings, the impostor's fake battery) is sent only to the monster's and victim's computers.
+The victim's character node is never replaced. The host gives control of that body to the monster's player. The monster's client starts driving it, and the victim's client keeps the same camera but loses control. The other survivor's client receives exactly one message: the monster's own body disappears. That's only visible if they were looking at it. Their HUD, sounds and messages don't change, and nothing is printed to the console. Secret data (stage, recharge, fake readings, the impostor's battery reading) is sent only to the monster's and victim's computers.
 
 ## Assumptions (things the brief left open)
 
@@ -94,14 +102,17 @@ The victim's character node is never replaced. The host gives control of that bo
 - The "seen" icon shows when either survivor has the monster in view with no wall or furniture in between, labelled with that survivor's colour (`SEEN by BLUE`).
 - Line of sight for catches and kills counts walls only. Objects and furniture don't block a catch.
 - The host accepts catches, kills and handovers within range + `lag_tolerance` (1 m). Shots are judged by what the shooter saw; the host checks only the range.
-- Handing over the flashlight keeps its on/off state. A flashlight handed over by the impostor takes on its fake battery reading.
+- Handing over the flashlight keeps its on/off state. There is one real battery. Both survivors see its level in the HUD, but the impostor's HUD (and the victim's) shows it off by 25–45 % (`imp_battery_off_min/max`), so asking "what's the battery at?" can catch it out.
+- The impostor's gun is empty (`sw_imp_empty_gun`): its HUD says 0 bullets and firing only makes a dry click, heard within 8 m. Any survivor out of bullets clicks the same way.
+- The impostor (and the victim watching) see everything through a swirl while within 2.8 m of the island centre or at a station (`imp_swirl`, 0 = off). The old penalties still apply: slow keypad, slipping lever grip, faster generator needle.
 - Impostor gadget: the beep plays immediately. Then the impostor presses 1/2/3 to pick the reading their (and the victim's) screen shows. The beep is heard by everyone within 10 m.
-- If the victim was holding a lever at the moment of the catch, the impostor immediately gets a "grip slipping" prompt.
-- Station progress (lever bar, generator hits, locks, DONE) is shown on the station itself, not in the HUD. This keeps the HUD to what the brief lists. Generator hits are shared and stay if you step away.
+- If the victim was holding the lever at the moment of the catch, the impostor immediately gets a "grip slipping" prompt.
+- Station progress (lever bar, generator hits, locks, DONE) is shown on the station itself, not in the HUD. Generator hits stay if you step away.
+- Hunger is off by default (`sw_hunger`). With it on, the monster eats in the pantry, a closet in the south-east corner where it also starts.
 - No interaction prompts. Survivors have no footstep sounds (the brief only gives monster footsteps). Gunshots have no visual tracer.
 - The flashlight click is heard within 6 m. The battery recharges at full ÷ `battery_recharge_time` while off, even when not full.
 - Roles rotate in join order. Which survivor starts with the flashlight is random; the other gets the gadget.
-- Object spots: 32 per room are generated once from a fixed seed, with a walkability check (1.2 m paths, no sealed pockets). Each round the host picks the objects so that every point in a room is within ~2.2 m of an object or furniture, every type appears at least twice per room, and each station has at least 3 objects within 4 m. Hall and pantry spots are hand-placed.
+- Object spots: 160 are generated once from a fixed seed in the ring between the island (3.6 m clear radius) and the walls, with a walkability check (1.2 m paths, no sealed pockets). Each round the host picks `objects` (110) of them so that every point in the ring is within ~2.2 m of an object, wall or furniture, and every type appears at least `min_per_type` times. Walls, pillars, furniture and crate stacks are hand-placed in `map.gd`.
 
 ## Known issues / not yet verified
 
